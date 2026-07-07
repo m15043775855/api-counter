@@ -1,0 +1,28 @@
+[Unit]
+# API 计数网关 systemd 服务单元
+# 部署步骤见 deploy/DEPLOY.md
+Description=API Counter Gateway (Flask + gunicorn)
+After=network.target
+
+[Service]
+Type=simple
+# 运行用户，建议用非 root 普通用户（下面部署文档会创建 appuser）
+User=appuser
+Group=appuser
+
+# 项目目录，按实际部署路径修改
+WorkingDirectory=/opt/api-counter
+
+# 用 venv 里的 gunicorn 启动，读取 gunicorn_conf.py 和 .env
+ExecStart=/opt/api-counter/venv/bin/gunicorn -c gunicorn_conf.py wsgi:app
+
+# 进程退出自动重启
+Restart=always
+RestartSec=3
+
+# 日志走 journald，用 journalctl -u api-counter 查看
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

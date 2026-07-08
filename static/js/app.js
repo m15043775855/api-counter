@@ -490,10 +490,41 @@ async function showKeyDoc(key) {
 
 function copyDoc() {
     const text = window._lastDocCurl || '';
-    navigator.clipboard.writeText(text).then(
-        () => toast('已复制到剪贴板', 'success'),
-        () => toast('复制失败，请手动选择', 'error')
-    );
+    if (!text) { toast('没有可复制的内容', 'error'); return; }
+
+    // 优先用现代剪贴板 API（仅 HTTPS / localhost 可用）
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(
+            () => toast('已复制到剪贴板', 'success'),
+            () => fallbackCopy(text)
+        );
+    } else {
+        // HTTP 环境降级：用老式 execCommand 复制
+        fallbackCopy(text);
+    }
+}
+
+// 兼容非 HTTPS 环境的复制方案
+function fallbackCopy(text) {
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) {
+            toast('已复制到剪贴板', 'success');
+        } else {
+            toast('复制失败，请手动长按选择复制', 'error');
+        }
+    } catch (e) {
+        toast('复制失败，请手动长按选择复制', 'error');
+    }
 }
 
 function showConcurrency(key, name, current) {

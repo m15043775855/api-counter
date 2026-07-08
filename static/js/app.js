@@ -380,6 +380,7 @@ async function loadKeys() {
                 <a onclick="showAdjust('${k.key}', '${escapeHtml(k.name)}')">增减</a>
                 <a onclick="showConcurrency('${k.key}', '${escapeHtml(k.name)}', ${k.max_concurrency})">并发</a>
                 <a onclick='showRebind(${JSON.stringify(k)})'>换接口</a>
+                <a onclick='showKeyTest(${JSON.stringify(k)})'>测试</a>
                 <a onclick="showKeyDoc('${k.key}')">对接文档</a>
                 <a onclick="toggleKey('${k.key}')">${k.enabled ? '禁用' : '启用'}</a>
                 <a class="danger" onclick="deleteKey('${k.key}', '${escapeHtml(k.name)}')">删除</a>
@@ -586,6 +587,67 @@ async function toggleKey(key) {
         toast(res.message, 'success');
         loadKeys();
     } catch (e) { toast(e.message, 'error'); }
+}
+
+// 接口测试：根据 Key 绑定接口的动态参数生成输入框，点测试用该 Key 真实调用一次
+function showKeyTest(k) {
+    if (!k.endpoint) { toast('该 Key 未绑定接口', 'error'); return; }
+    // 从 endpointsCache 拿最新的接口定义（含动态参数），拿不到就用 k.endpoint
+    const ep = endpointsCache.find(e => e.id === k.endpoint_id) || k.endpoint;
+    const dynParams = (ep.params || []).filter(p => p.source === 'dynamic');
+
+    const paramInputs = dynParams.length
+        ? dynParams.map(p => `
+            <div class="form-group">
+                <label>${escapeHtml(p.name)} ${p.required ? '<span style="color:#e74c3c;">*必填</span>' : '<span style="color:#999;">选填</span>'}</label>
+                <input class="test-param" data-name="${escapeHtml(p.name)}" placeholder="请输入 ${escapeHtml(p.name)}">
+            </div>`).join('')
+        : '<p style="color:#999;font-size:13px;">该接口无需传参，直接点测试即可</p>';
+
+    openModal('接口测试 - ' + escapeHtml(k.name), `
+        <div style="font-size:13px;color:#666;margin-bottom:10px;">
+            绑定接口：<b>${escapeHtml(ep.name)}</b>（${ep.method}）　剩余次数：<b>${k.remaining}</b>
+            <br>⚠️ 测试会真实调用第三方接口，成功的话会扣 1 次配额。
+        </div>
+        ${paramInputs}
+        <button class="btn btn-primary btn-block" onclick="doKeyTest('${k.key}')">发送测试请求</button>
+        <div id="testResult" style="margin-top:12px;"></div>
+    `);
+}
+
+async function doKeyTest(key) {
+    // 收集参数
+    const params = {};
+    document.querySelectorAll('.test-param').forEach(inp => {
+        const v = inp.value.trim();
+        if (v !== '') params[inp.dataset.name] = v;
+    });
+
+    const resultEl = document.getElementById('testResult');
+    resultEl.innerHTML = '<p style="color:#999;">请求中...</p>';
+
+    try {
+        // 直接调用客户接口 /api/call，用 Header 带 Key（和客户真实调用一致）
+        const resp = await fetch('/api/call', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+            body: JSON.stringify({ params })
+        });
+        const data = await resp.json();
+        const ok = data.success === true;
+        const bodyText = JSON.stringify(data, null, 2);
+        resultEl.innerHTML = `
+            <p style="margin-bottom:6px;">
+                <b>结果：</b><span class="badge ${ok ? 'badge-success' : 'badge-fail'}">${ok ? '成功' : '失败'}</span>
+                <span style="color:#666;margin-left:8px;">HTTP ${resp.status}　剩余次数 ${data.remaining != null ? data.remaining : '-'}</span>
+            </p>
+            <pre style="background:#2d2d2d;color:#e0e0e0;padding:12px;border-radius:6px;font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;max-height:360px;">${escapeHtml(bodyText)}</pre>
+        `;
+        // 刷新列表里的剩余次数
+        loadKeys();
+    } catch (e) {
+        resultEl.innerHTML = `<p style="color:#e74c3c;">请求失败：${escapeHtml(e.message)}</p>`;
+    }
 }
 
 async function deleteKey(key, name) {

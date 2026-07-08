@@ -130,6 +130,7 @@ function showEndpointForm(ep) {
         <div class="form-group"><label>描述</label><input id="epDesc" value="${isEdit ? escapeHtml(ep.description || '') : ''}"></div>
         <div class="form-group"><label>超时时间（秒，留空或0用默认10秒）</label><input id="epTimeout" type="number" value="${isEdit && ep.timeout ? ep.timeout : ''}" placeholder="10"></div>
         <div class="form-group"><label>过滤响应字段（每行一个，支持点号嵌套，如 request_info，客户看不到这些字段）</label><textarea id="epStripFields" rows="2" placeholder="request_info">${isEdit && ep.strip_fields ? escapeHtml(ep.strip_fields.join('\n')) : ''}</textarea></div>
+        <div class="form-group"><label>字段重命名（每行一个，格式 <b>第三方原字段名=自定义新字段名</b>，返回给客户时自动替换，所有层级生效）</label><textarea id="epRenameFields" rows="3" placeholder="sale_price=price&#10;item_title=name">${isEdit && ep.rename_fields ? escapeHtml(Object.entries(ep.rename_fields).map(([k,v]) => k + '=' + v).join('\n')) : ''}</textarea></div>
         <div class="form-group"><label>剩余数量查询 URL（管理端点击「查询数量」时请求此地址，返回第三方 JSON，可留空）</label><input id="epQuotaQueryUrl" value="${isEdit && ep.quota_query_url ? escapeHtml(ep.quota_query_url) : ''}" placeholder="https://..."></div>
         <div class="form-group">
             <label>参数配置</label>
@@ -274,6 +275,20 @@ function removeParam(i) {
     renderParams();
 }
 
+// 把「原名=新名」多行文本解析成映射对象 {原名: 新名}
+function parseRenameFields(text) {
+    const map = {};
+    (text || '').split('\n').forEach(line => {
+        const idx = line.indexOf('=');
+        if (idx > 0) {
+            const from = line.slice(0, idx).trim();
+            const to = line.slice(idx + 1).trim();
+            if (from && to) map[from] = to;
+        }
+    });
+    return map;
+}
+
 async function saveEndpoint(id) {
     const body = {
         name: document.getElementById('epName').value.trim(),
@@ -284,6 +299,7 @@ async function saveEndpoint(id) {
         success_rule: collectSuccessRule(),
         timeout: parseInt(document.getElementById('epTimeout').value) || 0,
         strip_fields: document.getElementById('epStripFields').value.split('\n').map(s => s.trim()).filter(s => s),
+        rename_fields: parseRenameFields(document.getElementById('epRenameFields').value),
         quota_query_url: document.getElementById('epQuotaQueryUrl').value.trim()
     };
     if (!body.name || !body.url) { toast('名称和URL必填', 'error'); return; }

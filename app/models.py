@@ -42,6 +42,10 @@ class ApiEndpoint(db.Model):
     timeout = db.Column(db.Integer, nullable=True)
     # 需要从响应中删除的字段（JSON数组，支持点号嵌套如 a.b），保护敏感信息不返回给客户
     strip_fields = db.Column(db.Text, nullable=True)
+    # 字段重命名映射（JSON对象），把第三方返回的字段名替换成自定义名称
+    # 格式: {"第三方原字段名": "自定义新字段名", ...}
+    # 深度遍历响应，所有层级中匹配到的字段名都会被替换
+    rename_fields = db.Column(db.Text, nullable=True)
     # 成功判断规则（JSON字符串）
     # {
     #   "require_json": true/false,   # 是否要求响应必须是合法JSON，否则不算成功
@@ -84,6 +88,16 @@ class ApiEndpoint(db.Model):
         except (ValueError, TypeError):
             return []
 
+    def get_rename_fields(self):
+        """解析字段重命名映射为 dict {原名: 新名}"""
+        if not self.rename_fields:
+            return {}
+        try:
+            data = json.loads(self.rename_fields)
+            return data if isinstance(data, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+
     def to_dict(self):
         return {
             'id': self.id,
@@ -94,6 +108,7 @@ class ApiEndpoint(db.Model):
             'params': self.get_params(),
             'success_rule': self.get_success_rule(),
             'strip_fields': self.get_strip_fields(),
+            'rename_fields': self.get_rename_fields(),
             'quota_query_url': self.quota_query_url,
             'timeout': self.timeout,
             'enabled': self.enabled,

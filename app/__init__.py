@@ -63,6 +63,9 @@ def create_app():
         from app import models  # noqa
         db.create_all()
 
+        # 轻量自动迁移：给已存在的旧表补充新增列（SQLite），避免手动 ALTER TABLE
+        _auto_migrate()
+
         # 初始化默认管理员
         from app.auth import init_default_admin
         init_default_admin()
@@ -83,3 +86,26 @@ def create_app():
             logging.getLogger(__name__).error("清理过期调用记录失败: %s", str(e))
 
     return app
+
+
+def _auto_migrate():
+    """
+    轻量自动迁移：检查 api_endpoint 表缺失的列并用 ALTER TABLE 补上。
+    仅针对 SQLite，安全幂等（列已存在则跳过），保留现有数据。
+    """
+    from sqlalchemy import text
+    logger = logging.getLogger(__name__)
+    expected_columns = {
+        'quota_query_url': 'VARCHAR(500)',
+        'rename_fields': 'TEXT',
+    }
+    try:
+        cols = {row[1] for row in db.session.execute(text("PRAGMA table_info(api_endpoint)")).fetchall()}
+        for col, coltype in expected_columns.items():
+            if col not in cols:
+                db.session.execute(text(f"ALTER TABLE api_endpoint ADD COLUMN {col} {coltype}"))
+                logger.info("自动迁移：为 api_endpoint 添加列 %s", col)
+        db.session.commit()
+    except Exception as e:
+        logger.error("自动迁移失败: %s", str(e))
+        db.session.rollback()

@@ -81,6 +81,25 @@ def _strip_field(obj, field):
         cur.pop(parts[-1], None)
 
 
+def _rename_fields(obj, mapping):
+    """
+    深度遍历响应对象，把所有匹配的字段名按 mapping 替换成自定义名称。
+    mapping: {原字段名: 新字段名}
+    支持任意嵌套的 dict / list 结构。
+    """
+    if not mapping:
+        return obj
+    if isinstance(obj, dict):
+        new_obj = {}
+        for k, v in obj.items():
+            new_key = mapping.get(k, k)  # 命中映射则换名，否则保留原名
+            new_obj[new_key] = _rename_fields(v, mapping)
+        return new_obj
+    if isinstance(obj, list):
+        return [_rename_fields(item, mapping) for item in obj]
+    return obj
+
+
 def validate_params_def(params):
     """
     校验参数定义格式。
@@ -159,6 +178,7 @@ def create_endpoint():
         success_rule=json.dumps(data['success_rule']) if data.get('success_rule') else None,
         timeout=timeout if timeout else None,
         strip_fields=json.dumps(data['strip_fields']) if data.get('strip_fields') else None,
+        rename_fields=json.dumps(data['rename_fields'], ensure_ascii=False) if data.get('rename_fields') else None,
         quota_query_url=(data.get('quota_query_url') or '').strip() or None
     )
     db.session.add(endpoint)
@@ -218,6 +238,8 @@ def update_endpoint(endpoint_id):
         endpoint.timeout = t if t else None
     if 'strip_fields' in data:
         endpoint.strip_fields = json.dumps(data['strip_fields']) if data['strip_fields'] else None
+    if 'rename_fields' in data:
+        endpoint.rename_fields = json.dumps(data['rename_fields'], ensure_ascii=False) if data['rename_fields'] else None
     if 'quota_query_url' in data:
         endpoint.quota_query_url = (data.get('quota_query_url') or '').strip() or None
 
@@ -654,6 +676,10 @@ def proxy_call():
         body = result['body']
         for field in endpoint.get_strip_fields():
             _strip_field(body, field)
+        # 字段重命名：把第三方字段名替换成自定义名称（在过滤之后做）
+        rename_map = endpoint.get_rename_fields()
+        if rename_map:
+            body = _rename_fields(body, rename_map)
 
         quota = QuotaCounter.get_quota(api_key)
         return jsonify({
